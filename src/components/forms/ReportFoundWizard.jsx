@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLostFound } from '../../context/LostFoundContext';
 import { useAuth } from '../../context/AuthContext';
 import { CATEGORIES } from '../../constants/categories';
+import { BUILDINGS, getBuildingById } from '../../constants/locations';
+import { COLORS } from '../../constants/colors';
 import { Button } from '../common/Button';
 import {
   Smartphone,
   FileText,
   ShoppingBag,
-  Dog,
   Laptop,
   Key,
   CreditCard,
@@ -27,6 +28,8 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
+const placeSearchCache = new Map();
+
 export const ReportFoundWizard = () => {
   const navigate = useNavigate();
   const { addReport } = useLostFound();
@@ -44,7 +47,15 @@ export const ReportFoundWizard = () => {
   const [image, setImage] = useState('');
 
   const [area, setArea] = useState('');
-  const [city, setCity] = useState('Bengaluru');
+  const [building, setBuilding] = useState('');
+  // 기존 화면들이 location.city를 표시하므로 건물 이름을 city로 함께 저장
+  const city = building ? getBuildingById(building).label : '';
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeResults, setPlaceResults] = useState([]);
+  const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
+  const [placeSearchError, setPlaceSearchError] = useState('');
+  const [selectedPlace, setSelectedPlace] = useState(null);
+  const lastPlaceRequestAt = useRef(0);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState('11:00 AM');
 
@@ -61,7 +72,6 @@ export const ReportFoundWizard = () => {
     phone: Smartphone,
     document: FileText,
     bag: ShoppingBag,
-    pet: Dog,
     electronics: Laptop,
     keys: Key,
     wallet: CreditCard,
@@ -77,6 +87,81 @@ export const ReportFoundWizard = () => {
       reader.onloadend = () => setImage(reader.result);
       reader.readAsDataURL(file);
     }
+  };
+
+  const handlePlaceSearch = async () => {
+    const query = placeQuery.trim();
+    if (!query) {
+      setPlaceSearchError('Enter a place name to search.');
+      setPlaceResults([]);
+      return;
+    }
+
+    const cacheKey = query.toLocaleLowerCase();
+    const cachedResults = placeSearchCache.get(cacheKey);
+    if (cachedResults) {
+      setPlaceResults(cachedResults);
+      setPlaceSearchError(cachedResults.length ? '' : 'No places were found. Try a longer search phrase.');
+      return;
+    }
+
+    if (Date.now() - lastPlaceRequestAt.current < 1000) {
+      setPlaceSearchError('Please wait a moment before searching again.');
+      return;
+    }
+
+    lastPlaceRequestAt.current = Date.now();
+    setIsSearchingPlaces(true);
+    setPlaceSearchError('');
+    setPlaceResults([]);
+
+    const params = new URLSearchParams({
+      q: query,
+      format: 'jsonv2',
+      limit: '5',
+      addressdetails: '1',
+      'accept-language': 'ko'
+    });
+
+    try {
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
+        headers: { Accept: 'application/json' },
+        referrerPolicy: 'strict-origin-when-cross-origin'
+      });
+
+      if (!response.ok) {
+        throw new Error(`Location search failed with status ${response.status}.`);
+      }
+
+      const results = await response.json();
+      if (!Array.isArray(results)) {
+        throw new Error('The location service returned an unexpected response.');
+      }
+
+      placeSearchCache.set(cacheKey, results);
+      setPlaceResults(results);
+      if (results.length === 0) {
+        setPlaceSearchError('No places were found. Try a longer search phrase.');
+      }
+    } catch {
+      setPlaceSearchError('Could not search places right now. You can retry or select a campus building manually.');
+    } finally {
+      setIsSearchingPlaces(false);
+    }
+  };
+
+  const handleSelectPlace = (place) => {
+    const locationName = place.name || place.display_name?.split(',')[0] || 'Selected place';
+    setSelectedPlace({
+      name: locationName,
+      displayName: place.display_name || locationName,
+      latitude: Number(place.lat),
+      longitude: Number(place.lon),
+      osmId: place.osm_id ? String(place.osm_id) : '',
+      osmType: place.osm_type || ''
+    });
+    setPlaceResults([]);
+    setPlaceSearchError('');
   };
 
   const validateCurrentStep = () => {
@@ -97,8 +182,8 @@ export const ReportFoundWizard = () => {
         return false;
       }
     } else if (currentStep === 3) {
-      if (!area.trim() || !city.trim()) {
-        setValidationError('Found location area and city are required.');
+      if (!building || !area.trim()) {
+        setValidationError('Building and specific spot are required.');
         return false;
       }
     } else if (currentStep === 4) {
@@ -137,9 +222,15 @@ export const ReportFoundWizard = () => {
       },
       location: {
         area,
+        building,
         city,
-        latitude: 12.9716,
-        longitude: 77.5946
+        latitude: selectedPlace?.latitude ?? null,
+        longitude: selectedPlace?.longitude ?? null,
+        placeName: selectedPlace?.name ?? null,
+        displayName: selectedPlace?.displayName ?? null,
+        osmId: selectedPlace?.osmId ?? null,
+        osmType: selectedPlace?.osmType ?? null,
+        source: selectedPlace ? 'OpenStreetMap Nominatim' : null
       },
       date,
       time,
@@ -163,23 +254,23 @@ export const ReportFoundWizard = () => {
       <div className="mb-8">
         <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-2">
           <span>Step {currentStep} of 7</span>
-          <span className="text-emerald-600 dark:text-emerald-400 font-extrabold uppercase tracking-wider">
-            🟢 Create Found Item Report
+          <span className="text-brand-600 dark:text-brand-400 font-extrabold uppercase tracking-wider">
+            Create Found Item Report
           </span>
         </div>
 
         <div className="h-2 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300 rounded-full"
+            className="h-full bg-brand-700 dark:bg-brand-300 transition-all duration-300 rounded-full"
             style={{ width: `${(currentStep / 7) * 100}%` }}
           />
         </div>
       </div>
 
       {/* Main Wizard Form Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 shadow-md">
         {validationError && (
-          <div className="mb-6 p-4 rounded-2xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold">
+          <div className="mb-6 p-4 rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold">
             {validationError}
           </div>
         )}
@@ -206,15 +297,15 @@ export const ReportFoundWizard = () => {
                     key={cat.id}
                     type="button"
                     onClick={() => setCategory(cat.id)}
-                    className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between space-y-3 ${
+                    className={`p-4 rounded-lg border text-left transition-all flex flex-col justify-between space-y-3 ${
                       isSelected
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-500/20 shadow-md'
+                        ? 'bg-brand-50 dark:bg-brand-950/60 border-brand-500 text-brand-700 dark:text-brand-300 ring-2 ring-brand-500/20 shadow-md'
                         : 'bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                        isSelected ? 'bg-emerald-500 text-white' : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                        isSelected ? 'bg-brand-500 text-white' : 'bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       <IconComp className="w-5 h-5" />
@@ -246,7 +337,7 @@ export const ReportFoundWizard = () => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Leather Wallet, Samsung Galaxy Phone, Key Ring"
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
@@ -281,13 +372,18 @@ export const ReportFoundWizard = () => {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Color
                 </label>
-                <input
-                  type="text"
+                <select
                   value={color}
                   onChange={(e) => setColor(e.target.value)}
-                  placeholder="e.g. Black"
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-                />
+                >
+                  <option value="">Select a color</option>
+                  {COLORS.map((c) => (
+                    <option key={c.id} value={c.label}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -300,22 +396,22 @@ export const ReportFoundWizard = () => {
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Describe where it was secured and public observable features..."
-                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                <Camera className="w-4 h-4 text-emerald-500" /> Photo of Found Item
+                <Camera className="w-4 h-4 text-brand-500" /> Photo of Found Item
               </label>
               <input
                 type="file"
                 accept="image/*"
                 onChange={handleImageChange}
-                className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 dark:file:bg-emerald-950 dark:file:text-emerald-300 hover:file:bg-emerald-100"
+                className="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 dark:file:bg-brand-950 dark:file:text-brand-300 hover:file:bg-brand-100"
               />
               {image && (
-                <div className="mt-3 h-32 w-32 rounded-2xl overflow-hidden border-2 border-emerald-400">
+                <div className="mt-3 h-32 w-32 rounded-lg overflow-hidden border-2 border-brand-400">
                   <img src={image} alt="Preview" className="w-full h-full object-cover" />
                 </div>
               )}
@@ -330,30 +426,108 @@ export const ReportFoundWizard = () => {
               Where Was It Found?
             </h2>
 
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Search a campus reference place with OpenStreetMap
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="search"
+                  value={placeQuery}
+                  onChange={(e) => {
+                    setPlaceQuery(e.target.value);
+                    setPlaceResults([]);
+                    setSelectedPlace(null);
+                    setPlaceSearchError('');
+                  }}
+                  placeholder="e.g. 한동대학교, 포항, 대한민국"
+                  className="flex-1 px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500"
+                />
+                <button
+                  type="button"
+                  onClick={handlePlaceSearch}
+                  disabled={isSearchingPlaces || !placeQuery.trim()}
+                  className="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSearchingPlaces ? 'Searching…' : 'Search place'}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Select the campus reference result, then choose the exact building and spot below.
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Place data ©{' '}
+                <a
+                  href="https://www.openstreetmap.org/copyright"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-brand-600"
+                >
+                  OpenStreetMap contributors
+                </a>
+              </p>
+
+              {placeSearchError && (
+                <p role="status" className="text-xs text-brand-700 dark:text-brand-300">
+                  {placeSearchError}
+                </p>
+              )}
+
+              {placeResults.length > 0 && (
+                <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-700 p-2" aria-label="Place search results">
+                  {placeResults.map((place) => {
+                    const resultName = place.name || place.display_name?.split(',')[0] || 'Place result';
+                    return (
+                      <button
+                        key={`${place.osm_type || 'place'}-${place.osm_id || place.place_id}`}
+                        type="button"
+                        onClick={() => handleSelectPlace(place)}
+                        className="w-full rounded-lg p-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">{resultName}</span>
+                        <span className="block mt-1 text-[11px] text-slate-500 dark:text-slate-400">{place.display_name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {selectedPlace && (
+                <p className="rounded-lg bg-brand-50 dark:bg-brand-950/40 p-2 text-[11px] text-brand-800 dark:text-brand-200">
+                  Selected campus reference: {selectedPlace.displayName} ({selectedPlace.latitude}, {selectedPlace.longitude})
+                </p>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Area / Location Found *
+                  Building *
+                </label>
+                <select
+                  value={building}
+                  onChange={(e) => setBuilding(e.target.value)}
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="">Select a building</option>
+                  {BUILDINGS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Specific Spot / Room *
                 </label>
                 <input
                   type="text"
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
-                  placeholder="e.g. Metro Station Gate 2 Escalator"
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  City *
-                </label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="e.g. Bengaluru, Mumbai"
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500"
+                  placeholder="e.g. 1F Entrance, Room 210"
+                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-brand-500"
                 />
               </div>
             </div>
@@ -370,7 +544,7 @@ export const ReportFoundWizard = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                  <Calendar className="w-4 h-4 text-emerald-500" /> Date Found *
+                  <Calendar className="w-4 h-4 text-brand-500" /> Date Found *
                 </label>
                 <input
                   type="date"
@@ -382,7 +556,7 @@ export const ReportFoundWizard = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1">
-                  <Clock className="w-4 h-4 text-emerald-500" /> Time Found *
+                  <Clock className="w-4 h-4 text-brand-500" /> Time Found *
                 </label>
                 <input
                   type="text"
@@ -441,7 +615,7 @@ export const ReportFoundWizard = () => {
                 type="checkbox"
                 checked={anonymous}
                 onChange={(e) => setAnonymous(e.target.checked)}
-                className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
+                className="w-4 h-4 text-brand-600 rounded focus:ring-brand-500"
               />
             </div>
 
@@ -504,10 +678,10 @@ export const ReportFoundWizard = () => {
               </p>
             </div>
 
-            <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl p-5 space-y-3">
+            <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-lg p-5 space-y-3">
               <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-3">
-                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                  🟢 Found Report Summary
+                <span className="text-xs font-bold text-brand-600 dark:text-brand-400 uppercase tracking-wider">
+                  Found Report Summary
                 </span>
                 <span className="text-xs font-mono text-slate-400">Category: {category}</span>
               </div>
@@ -532,7 +706,7 @@ export const ReportFoundWizard = () => {
               onClick={handleSubmit}
               variant="primary"
               size="lg"
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-xl shadow-emerald-500/25"
+              className="w-full bg-brand-600 hover:bg-brand-700 text-white shadow-md"
             >
               Publish Found Report
             </Button>
@@ -552,7 +726,7 @@ export const ReportFoundWizard = () => {
           </Button>
 
           {currentStep < 7 && (
-            <Button type="button" variant="primary" onClick={handleNext} className="bg-emerald-600 hover:bg-emerald-700">
+            <Button type="button" variant="primary" onClick={handleNext} className="bg-brand-600 hover:bg-brand-700">
               Next Step
             </Button>
           )}

@@ -6,6 +6,8 @@ import { EmptyState } from '../components/common/EmptyState';
 import { SightingModal } from '../components/forms/SightingModal';
 import { Modal } from '../components/common/Modal';
 import { Button } from '../components/common/Button';
+import { BUILDINGS, getBuildingById } from '../constants/locations';
+import { COLORS } from '../constants/colors';
 import {
   Trash2,
   Eye,
@@ -36,7 +38,7 @@ export const MyReports = () => {
   const [editColor, setEditColor] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editArea, setEditArea] = useState('');
-  const [editCity, setEditCity] = useState('');
+  const [editBuilding, setEditBuilding] = useState('');
 
   // User's own reports
   const userReports = reports.filter(
@@ -48,10 +50,10 @@ export const MyReports = () => {
   );
 
   const filteredReports = userReports.filter((r) => {
-    if (activeTab === 'lost') return r.type === 'lost' && r.status !== 'returned' && r.status !== 'reunited' && r.status !== 'closed';
-    if (activeTab === 'found') return r.type === 'found' && r.status !== 'returned' && r.status !== 'reunited' && r.status !== 'closed';
+    if (activeTab === 'lost') return r.type === 'lost' && r.status !== 'returned' && r.status !== 'closed';
+    if (activeTab === 'found') return r.type === 'found' && r.status !== 'returned' && r.status !== 'closed';
     if (activeTab === 'spotted') return r.status === 'spotted' || (r.sightings && r.sightings.length > 0);
-    if (activeTab === 'returned') return r.status === 'returned' || r.status === 'reunited';
+    if (activeTab === 'returned') return r.status === 'returned';
     return true;
   });
 
@@ -63,12 +65,14 @@ export const MyReports = () => {
     setEditColor(report.item?.color || '');
     setEditDescription(report.item?.description || '');
     setEditArea(report.location?.area || '');
-    setEditCity(report.location?.city || '');
+    setEditBuilding(report.location?.building || '');
   };
 
   const handleSaveEdit = (e) => {
     e.preventDefault();
-    if (!editName.trim() || !editDescription.trim()) return;
+    if (!editName.trim() || !editDescription.trim() || !editBuilding) return;
+
+    const buildingLabel = getBuildingById(editBuilding).label;
 
     updateReport(editingReport.id, {
       item: {
@@ -80,9 +84,10 @@ export const MyReports = () => {
       },
       location: {
         area: editArea.trim(),
-        city: editCity.trim()
+        building: editBuilding,
+        city: buildingLabel
       },
-      editSummary: `Updated description and location details to: ${editArea}, ${editCity}.`
+      editSummary: `Updated description and location details to: ${editArea}, ${buildingLabel}.`
     });
 
     setEditingReport(null);
@@ -102,12 +107,12 @@ export const MyReports = () => {
 
         <div className="flex gap-2">
           <Link to="/report-lost">
-            <Button size="sm" variant="primary" className="bg-red-600 hover:bg-red-700" icon={PlusCircle}>
+            <Button size="sm" variant="primary" className="bg-brand-600 hover:bg-brand-700" icon={PlusCircle}>
               Report Lost
             </Button>
           </Link>
           <Link to="/report-found">
-            <Button size="sm" variant="primary" className="bg-emerald-600 hover:bg-emerald-700" icon={CheckCircle}>
+            <Button size="sm" variant="primary" className="bg-brand-600 hover:bg-brand-700" icon={CheckCircle}>
               Report Found
             </Button>
           </Link>
@@ -118,10 +123,10 @@ export const MyReports = () => {
       <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 overflow-x-auto">
         {[
           { key: 'all', label: 'All Reports' },
-          { key: 'lost', label: '🔴 Lost' },
-          { key: 'found', label: '🟢 Found' },
-          { key: 'spotted', label: '🟡 Spotted' },
-          { key: 'returned', label: '🔵 Returned / Reunited' }
+          { key: 'lost', label: 'Lost' },
+          { key: 'found', label: 'Found' },
+          { key: 'spotted', label: 'Spotted' },
+          { key: 'returned', label: 'Returned' }
         ].map((tab) => (
           <button
             key={tab.key}
@@ -146,7 +151,7 @@ export const MyReports = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredReports.map((report) => (
-            <div key={report.id} className="relative group flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+            <div key={report.id} className="relative group flex flex-col bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
               <ItemCard
                 report={report}
                 onOpenSighting={(rep) => setActiveSightingReport(rep)}
@@ -173,7 +178,7 @@ export const MyReports = () => {
 
                   <button
                     onClick={() => handleOpenEdit(report)}
-                    className="p-1.5 rounded-lg bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 font-semibold flex items-center gap-1 border border-slate-200 dark:border-slate-600 shadow-sm"
+                    className="p-1.5 rounded-lg bg-white dark:bg-slate-700 text-brand-600 dark:text-brand-400 hover:bg-brand-50 font-semibold flex items-center gap-1 border border-slate-200 dark:border-slate-600 shadow-sm"
                     title="Edit Report"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
@@ -181,11 +186,11 @@ export const MyReports = () => {
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  {report.status !== 'returned' && report.status !== 'reunited' && report.status !== 'closed' && (
+                  {report.status !== 'returned' && report.status !== 'closed' && (
                     <>
                       <button
                         onClick={() => markAsReturned(report.id)}
-                        className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 font-semibold flex items-center gap-1 border border-emerald-200 dark:border-emerald-800"
+                        className="p-1.5 rounded-lg bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 hover:bg-brand-100 font-semibold flex items-center gap-1 border border-brand-200 dark:border-brand-800"
                         title="Mark Returned"
                       >
                         <CheckCheck className="w-3.5 h-3.5" /> Returned
@@ -263,37 +268,53 @@ export const MyReports = () => {
                 <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                   Color
                 </label>
-                <input
-                  type="text"
+                <select
                   value={editColor}
                   onChange={(e) => setEditColor(e.target.value)}
                   className="w-full px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-                />
+                >
+                  <option value="">Select a color</option>
+                  {/* 목록에 없는 기존 자유 입력 값은 그대로 보존 */}
+                  {editColor && !COLORS.some((c) => c.label === editColor) && (
+                    <option value={editColor}>{editColor}</option>
+                  )}
+                  {COLORS.map((c) => (
+                    <option key={c.id} value={c.label}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Area / Venue *
+                  Building *
+                </label>
+                <select
+                  required
+                  value={editBuilding}
+                  onChange={(e) => setEditBuilding(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
+                >
+                  <option value="">Select a building</option>
+                  {BUILDINGS.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Specific Spot / Room *
                 </label>
                 <input
                   type="text"
                   required
                   value={editArea}
                   onChange={(e) => setEditArea(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  City *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editCity}
-                  onChange={(e) => setEditCity(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-white"
                 />
               </div>
