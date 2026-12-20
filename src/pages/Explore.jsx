@@ -7,6 +7,9 @@ import { ItemCard } from '../components/reports/ItemCard';
 import { MapVisualizer } from '../components/reports/MapVisualizer';
 import { SightingModal } from '../components/forms/SightingModal';
 import { EmptyState } from '../components/common/EmptyState';
+import { matchesStatusGroup } from '../constants/statuses';
+import { campusDate } from '../utils/dateFormatter';
+import { matchesColor } from '../constants/colors';
 import { LayoutGrid, List, MapPin } from 'lucide-react';
 
 export const Explore = () => {
@@ -21,21 +24,19 @@ export const Explore = () => {
   const [selectedType, setSelectedType] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [selectedStatus, setSelectedStatus] = useState('all');
-  const [selectedCity, setSelectedCity] = useState('all');
+  const [selectedBuilding, setSelectedBuilding] = useState('all');
+  const [selectedColor, setSelectedColor] = useState('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list' | 'map'
 
   const [activeSightingReport, setActiveSightingReport] = useState(null);
 
-  // Available Cities
-  const availableCities = useMemo(() => {
-    const cities = new Set(reports.map((r) => r.location?.city).filter(Boolean));
-    return Array.from(cities);
-  }, [reports]);
-
   // Filter & Search Logic
   const filteredReports = useMemo(() => {
+    const days = { today: 1, '3days': 3, '7days': 7, '30days': 30 }[selectedDateFilter];
+    const today = days && campusDate();
+    const firstDay = days && campusDate(days - 1);
     return reports
       .filter((report) => {
         // Type filter
@@ -44,23 +45,19 @@ export const Explore = () => {
         // Category filter
         if (selectedCategory !== 'all' && report.category !== selectedCategory) return false;
 
-        // Status filter
-        if (selectedStatus !== 'all' && report.status !== selectedStatus) return false;
+        // Status filter (보관 중 / 주인 찾음 그룹 단위)
+        if (!matchesStatusGroup(report.status, selectedStatus)) return false;
 
-        // City filter
-        if (selectedCity !== 'all' && report.location?.city !== selectedCity) return false;
+        // Building filter
+        if (selectedBuilding !== 'all' && report.location?.building !== selectedBuilding) return false;
 
-        // Date Filter
-        if (selectedDateFilter !== 'all') {
-          const reportTime = new Date(report.date || report.createdAt).getTime();
-          const now = Date.now();
-          const dayMs = 24 * 60 * 60 * 1000;
-          const diffDays = (now - reportTime) / dayMs;
+        // Color filter
+        if (!matchesColor(report.item?.color, selectedColor)) return false;
 
-          if (selectedDateFilter === 'today' && diffDays > 1) return false;
-          if (selectedDateFilter === '3days' && diffDays > 3) return false;
-          if (selectedDateFilter === '7days' && diffDays > 7) return false;
-          if (selectedDateFilter === '30days' && diffDays > 30) return false;
+        // 한국 날짜 기준으로 오늘을 포함해 계산한다. 습득일 미상은 전체 기간에만 표시한다.
+        if (days) {
+          const date = report.date || (report.type === 'lost' && report.createdAt?.slice(0, 10));
+          if (!date || date < firstDay || date > today) return false;
         }
 
         // Text Search Filter
@@ -81,23 +78,17 @@ export const Explore = () => {
       .sort((a, b) => {
         if (sortBy === 'newest') return new Date(b.createdAt) - new Date(a.createdAt);
         if (sortBy === 'oldest') return new Date(a.createdAt) - new Date(b.createdAt);
-        if (sortBy === 'updated') return new Date(b.updatedAt) - new Date(a.updatedAt);
-        if (sortBy === 'nearest') {
-          // Sort by location area / city alphabetically as simulated proximity
-          const locA = `${a.location?.city || ''} ${a.location?.area || ''}`;
-          const locB = `${b.location?.city || ''} ${b.location?.area || ''}`;
-          return locA.localeCompare(locB);
-        }
         return 0;
       });
-  }, [reports, selectedType, selectedCategory, selectedStatus, selectedCity, selectedDateFilter, searchQuery, sortBy]);
+  }, [reports, selectedType, selectedCategory, selectedStatus, selectedBuilding, selectedColor, selectedDateFilter, searchQuery, sortBy]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedType('all');
     setSelectedCategory('all');
     setSelectedStatus('all');
-    setSelectedCity('all');
+    setSelectedBuilding('all');
+    setSelectedColor('all');
     setSelectedDateFilter('all');
     setSortBy('newest');
     setSearchParams({});
@@ -114,12 +105,12 @@ export const Explore = () => {
               Explore Community Recovery Network
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Search {reports.length} active lost, found, and spotted items across regions
+              분실물·습득물 {reports.length}개를 검색해 보세요
             </p>
           </div>
 
           {/* View Mode Toggle Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
             <button
               onClick={() => setViewMode('grid')}
               className={`p-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
@@ -128,7 +119,7 @@ export const Explore = () => {
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <LayoutGrid className="w-4 h-4" /> Grid
+              <LayoutGrid className="w-4 h-4" /> 카드
             </button>
             <button
               onClick={() => setViewMode('list')}
@@ -138,7 +129,7 @@ export const Explore = () => {
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <List className="w-4 h-4" /> List
+              <List className="w-4 h-4" /> 목록
             </button>
             <button
               onClick={() => setViewMode('map')}
@@ -148,7 +139,7 @@ export const Explore = () => {
                   : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <MapPin className="w-4 h-4" /> Map Pin View
+              <MapPin className="w-4 h-4" /> 지도
             </button>
           </div>
         </div>
@@ -172,13 +163,14 @@ export const Explore = () => {
             setSelectedCategory={setSelectedCategory}
             selectedStatus={selectedStatus}
             setSelectedStatus={setSelectedStatus}
-            selectedCity={selectedCity}
-            setSelectedCity={setSelectedCity}
+            selectedBuilding={selectedBuilding}
+            setSelectedBuilding={setSelectedBuilding}
+            selectedColor={selectedColor}
+            setSelectedColor={setSelectedColor}
             selectedDateFilter={selectedDateFilter}
             setSelectedDateFilter={setSelectedDateFilter}
             sortBy={sortBy}
             setSortBy={setSortBy}
-            availableCities={availableCities}
             onReset={handleResetFilters}
           />
         </div>
@@ -192,9 +184,9 @@ export const Explore = () => {
             />
           ) : filteredReports.length === 0 ? (
             <EmptyState
-              title="No reports match your filters"
-              description="We couldn't find any lost or found reports matching your current search parameters."
-              actionText="Reset Filters"
+              title="조건에 맞는 글이 없어요"
+              description="검색어나 필터를 바꿔 보세요."
+              actionText="필터 초기화"
               onAction={handleResetFilters}
             />
           ) : viewMode === 'grid' ? (

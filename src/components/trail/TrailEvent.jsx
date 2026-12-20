@@ -1,6 +1,6 @@
 import React from 'react';
 import { StatusBadge } from '../common/Badge';
-import { formatDate, formatTimeAgo } from '../../utils/dateFormatter';
+import { formatWhen } from '../../utils/dateFormatter';
 import {
   AlertCircle,
   Eye,
@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Handshake,
   CheckCheck,
-  Heart,
   MapPin,
   Clock,
   UserCheck
@@ -21,21 +20,19 @@ export const TrailEvent = ({ event, isLast = false }) => {
   const getEventIcon = (status) => {
     switch (status?.toLowerCase()) {
       case 'lost':
-        return <AlertCircle className="w-5 h-5 text-red-500" />;
+        return <AlertCircle className="w-5 h-5 text-brand-500" />;
       case 'spotted':
-        return <Eye className="w-5 h-5 text-amber-500" />;
+        return <Eye className="w-5 h-5 text-brand-500" />;
       case 'found':
-        return <CheckCircle2 className="w-5 h-5 text-emerald-500" />;
+        return <CheckCircle2 className="w-5 h-5 text-brand-500" />;
       case 'matched':
-        return <Sparkles className="w-5 h-5 text-purple-500" />;
+        return <Sparkles className="w-5 h-5 text-brand-500" />;
       case 'verified':
-        return <ShieldCheck className="w-5 h-5 text-blue-500" />;
+        return <ShieldCheck className="w-5 h-5 text-brand-500" />;
       case 'handover':
-        return <Handshake className="w-5 h-5 text-cyan-500" />;
+        return <Handshake className="w-5 h-5 text-brand-500" />;
       case 'returned':
-        return <CheckCheck className="w-5 h-5 text-emerald-500" />;
-      case 'reunited':
-        return <Heart className="w-5 h-5 text-teal-500" />;
+        return <CheckCheck className="w-5 h-5 text-brand-500" />;
       default:
         return <AlertCircle className="w-5 h-5 text-brand-500" />;
     }
@@ -54,7 +51,7 @@ export const TrailEvent = ({ event, isLast = false }) => {
       </div>
 
       {/* Event Details Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all space-y-3">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-lg p-5 shadow-sm hover:shadow-md transition-all space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
           <div className="flex items-center gap-2">
             <StatusBadge status={event.status} />
@@ -63,7 +60,7 @@ export const TrailEvent = ({ event, isLast = false }) => {
 
           <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
             <Clock className="w-3.5 h-3.5" />
-            {formatTimeAgo(event.timestamp)} ({formatDate(event.timestamp)})
+            {formatWhen(event.timestamp)}
           </span>
         </div>
 
